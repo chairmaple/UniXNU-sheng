@@ -63,6 +63,17 @@ jobs:
           sudo apt-get install -y lzfse zstd
           command -v lzfse
           command -v zstd
+          # Upstream's AEA helper is macOS-only. This pinned Linux ipsw build has a pure-Go AEA decryptor.
+          curl -fL --retry 4 --retry-delay 4 -o "$RUNNER_TEMP/ipsw.tar.gz" \
+            https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_linux_x86_64.tar.gz
+          echo '9276aae126aecb53bbcb30c66c893dde2f796e39e1a8d2ad4aee22b9ef8acea2  '$RUNNER_TEMP'/ipsw.tar.gz' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ipsw-bin"
+          tar -xzf "$RUNNER_TEMP/ipsw.tar.gz" -C "$RUNNER_TEMP/ipsw-bin"
+          ipsw_path=$(find "$RUNNER_TEMP/ipsw-bin" -type f -name ipsw -perm /111 -print -quit)
+          test -n "$ipsw_path"
+          sudo install -m 0755 "$ipsw_path" /usr/local/bin/ipsw
+          command -v ipsw
+          ipsw version
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
       - name: Install root image host tools on macOS
         if: inputs.runner != 'ubuntu-latest'
@@ -72,6 +83,48 @@ jobs:
           command -v zstd
           /usr/bin/aea 2>&1 | head -n 2 || true
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+      - name: Enable pure-Go AEA decryption on the Linux builder
+        if: inputs.runner == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          # Supply the Apple aea CLI shape used by pinned upstream, backed by ipsw's pure-Go decryptor.
+          # No macOS binary or private key is embedded; ipsw fetches the public key referenced by the IPSW header.
+          cat > "$RUNNER_TEMP/aea" <<'PY'
+          #!/usr/bin/env python3
+          import os, subprocess, sys
+          args = sys.argv[1:]
+          if not args or args[0] != 'decrypt':
+              sys.exit('expected: decrypt -i INPUT -o OUTPUT -key-value base64:KEY')
+          def option(flag):
+              if args.count(flag) != 1:
+                  sys.exit('missing or duplicate option: ' + flag)
+              return args[args.index(flag) + 1]
+          source, output, key = option('-i'), option('-o'), option('-key-value')
+          if not source.endswith('.aea') or not key.startswith('base64:'):
+              sys.exit('unexpected AEA input or key format')
+          folder = os.path.dirname(os.path.abspath(output))
+          generated = os.path.join(folder, os.path.basename(source)[:-4])
+          if os.path.abspath(generated) == os.path.abspath(output):
+              sys.exit('input and output paths must differ')
+          result = subprocess.run(['ipsw', 'fw', 'aea', source, '--key-val', key, '--output', folder])
+          if result.returncode:
+              sys.exit(result.returncode)
+          if not os.path.isfile(generated):
+              sys.exit('ipsw did not produce the expected decrypted image: ' + generated)
+          os.replace(generated, output)
+          PY
+          sudo install -m 0755 "$RUNNER_TEMP/aea" /usr/bin/aea
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('core/scripts/unixnu/ipsw.py')
+          s = p.read_text()
+          old = "if platform.system() != 'Darwin':\n        raise Error(f'{path.name} is AEA encrypted; decrypting it needs macOS /usr/bin/aea')"
+          new = "if platform.system() not in ('Darwin', 'Linux'):\n        raise Error(f'{path.name} is AEA encrypted; decrypting it needs macOS aea or Linux ipsw')"
+          assert s.count(old) == 1, 'unexpected upstream AEA guard'
+          p.write_text(s.replace(old, new))
+          PY
+          /usr/bin/aea 2>&1 | head -n 1 || true
+          echo 'Linux AEA compatibility enabled with pinned ipsw v3.1.763'
       - name: Build the official raw root image from Apple IPSW
         run: |
           cd core
