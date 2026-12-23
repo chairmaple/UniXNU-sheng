@@ -1,5 +1,8 @@
 name: package
 
+# Fork-only CI portability copy of v1.0.0 package.yml. The only job change is
+# runs-on: macos-15 instead of macos-26. Device code is still checked out at tag v1.0.0.
+
 # scripts/package.sh of this repository on a macOS runner, with UniXNU, NativeMetal
 # and uefi-sheng checkouts beside it. Works zero-config on forks: uses public default
 # platform seed 00000001 (with aks-data-identity=2 generating a unique per-device AKS
@@ -57,7 +60,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
