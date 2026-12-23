@@ -34,7 +34,7 @@ jobs:
       cache_key: ${{ inputs.kernel_cache_key }}
   images:
     if: ${{ !inputs.export_build_inputs }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
