@@ -1,6 +1,9 @@
 name: sheng macOS lab
 
 on:
+  push:
+    branches:
+      - route-a
   workflow_dispatch:
     inputs:
       root_storage:
@@ -49,14 +52,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: 21d683dff61c66f219f03ab9d8b9249026514788
+          ref: 9931232fd68b8ae1db0abd957ecba417f1996e52
           path: UniXNU
           submodules: recursive
       - name: Check out firmware sources
         uses: actions/checkout@v4
         with:
           repository: UniXNU/uefi-sheng
-          ref: 8156d2e54a9f57818dc8b415a1a7dc28ad9ba4be
+          ref: b303410c8e401fc9419ae65a024356ed09a438ef
           path: uefi-sheng
           submodules: false
       - name: Restore build inputs
