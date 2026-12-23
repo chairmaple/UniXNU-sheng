@@ -1,0 +1,141 @@
+name: Export official root storage for sheng
+
+# Root-only export: the upstream package workflow does not publish userdata-root.img.
+# Uses the unmodified upstream image builder, then partitions the compressed transfer.
+on:
+  workflow_dispatch:
+    inputs:
+      device_ref:
+        description: Official-UniXNU-sheng commit pinned for this export
+        required: true
+        default: 57c106525f340cb869d4f6f98501bc7a1fcbc054
+      core_ref:
+        description: UniXNU core commit used for userdata layout
+        required: true
+        default: 6a8a3639b16b2bae452034e3701b03d8d9a4b111
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export-root-sheng
+  cancel-in-progress: false
+
+jobs:
+  export-root:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      DEVICE_REF: ${{ inputs.device_ref }}
+      CORE_REF: ${{ inputs.core_ref }}
+      IPSW_URL: https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw
+    steps:
+      - name: Check out pinned upstream core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.core_ref }}
+          path: core
+          persist-credentials: false
+      - name: Check out pinned official sheng device definition
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: ${{ inputs.device_ref }}
+          path: device
+          persist-credentials: false
+      - name: Install root image host tools
+        run: |
+          brew install blacktop/tap/ipsw zstd
+          command -v ipsw
+          command -v zstd
+          /usr/bin/aea 2>&1 | head -n 2 || true
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+      - name: Build the official raw root image from Apple IPSW
+        run: |
+          cd core
+          ./unixnu build userdata -D "$GITHUB_WORKSPACE/device" --os macos-27 --ipsw "$IPSW_URL"
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+      - name: Convert to verified fastboot sparse and prepare resumable parts
+        run: |
+          set -euo pipefail
+          mkdir -p export/parts
+          report=$(find core/out -name userdata-root.json -print -quit)
+          test -n "$report"
+          raw=${report%.json}.img
+          test -f "$raw"
+          cp "$report" export/userdata-root-report.json
+          sparse="$RUNNER_TEMP/userdata.sparse"
+          python3 core/scripts/make-android-sparse.py "$raw" "$sparse"
+          shasum -a 256 "$raw" > export/userdata-root.sha256
+          shasum -a 256 "$sparse" > export/userdata.sparse.sha256
+          rm -f "$raw"
+          split -b 3221225472 "$sparse" export/parts/root.part-
+          rm -f "$sparse"
+          test "$(find export/parts -name 'root.part-??' | wc -l | tr -d ' ')" = 6
+          for part in export/parts/root.part-*; do
+            zstd -T0 -3 --rm "$part"
+          done
+          shasum -a 256 export/parts/*.zst > export/zstd-parts.sha256
+          cat export/zstd-parts.sha256
+          ls -lh export/parts
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+      - name: Upload transfer part root.part-aa
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-aa
+          path: export/parts/root.part-aa.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload transfer part root.part-ab
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-ab
+          path: export/parts/root.part-ab.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload transfer part root.part-ac
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-ac
+          path: export/parts/root.part-ac.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload transfer part root.part-ad
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-ad
+          path: export/parts/root.part-ad.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload transfer part root.part-ae
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-ae
+          path: export/parts/root.part-ae.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload transfer part root.part-af
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-part-af
+          path: export/parts/root.part-af.zst
+          if-no-files-found: error
+          archive: false
+          retention-days: 2
+      - name: Upload root report and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-root-6a8a-metadata
+          path: |
+            export/userdata-root-report.json
+            export/userdata-root.sha256
+            export/userdata.sparse.sha256
+            export/zstd-parts.sha256
+          if-no-files-found: error
+          retention-days: 2
