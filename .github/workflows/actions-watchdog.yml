@@ -1,0 +1,62 @@
+name: Actions watchdog
+
+# Prevent "build silently stops until manually enabled": re-enable our automation
+# workflows if GitHub disables them (fork default / 60-day inactivity / manual),
+# then resume the latest package run if it stopped before reaching 40 attempts.
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: actions-watchdog
+  cancel-in-progress: false
+
+jobs:
+  keep-enabled:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure automation workflows stay enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for wf in package.yml package-auto-rerun.yml actions-watchdog.yml; do
+            state=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/workflows/$wf" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')
+            echo "$wf: $state"
+            if [ "$state" != "active" ]; then
+              curl -fsS -X PATCH -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/actions/workflows/$wf/enable"
+              echo "re-enabled $wf"
+            fi
+          done
+
+      - name: Resume latest package run if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          json=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$REPO/actions/workflows/462105921/runs?per_page=1")
+          read -r rid status conclusion attempt <<< "$(python3 -c '
+          import json,sys
+          d=json.loads(sys.argv[1])["workflow_runs"][0]
+          print(d["id"], d["status"], d["conclusion"] or "", d["run_attempt"])
+          ' "$json")"
+          echo "latest package run $rid: status=$status conclusion=$conclusion attempt=$attempt"
+          if [ "$status" = "completed" ] && [ "$attempt" -lt 40 ] && \
+             { [ "$conclusion" = "cancelled" ] || [ "$conclusion" = "failure" ] || [ "$conclusion" = "timed_out" ]; }; then
+            curl -fsS -X PATCH -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$REPO/actions/workflows/462105921/enable" || true
+            curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$REPO/actions/runs/$rid/rerun" || true
+            echo "requested resume of run $rid"
+          fi
