@@ -20,7 +20,7 @@ jobs:
       github.event.workflow_run.event == 'workflow_dispatch' &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out') &&
-      github.event.workflow_run.run_attempt < 40
+      (github.event.workflow_run.id == 52638459225 && github.event.workflow_run.run_attempt < 80) || (github.event.workflow_run.id != 52638459225 && github.event.workflow_run.run_attempt < 40)
     runs-on: ubuntu-latest
     steps:
       - name: Request automatic re-run
