@@ -1,7 +1,7 @@
 name: package auto-rerun
 
 # Automatically retry failed "package" runs caused by transient macOS runner
-# failures or timeouts. package #13 allows up to 50 attempts total.
+# failures or timeouts. package #14 allows up to 50 attempts total.
 on:
   workflow_run:
     workflows: ["package"]
@@ -20,7 +20,7 @@ jobs:
       github.event.workflow_run.event == 'workflow_dispatch' &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out') &&
-      github.event.workflow_run.id == 52892600468 &&
+      github.event.workflow_run.id == 52995589824 &&
       github.event.workflow_run.run_attempt < 50
     runs-on: ubuntu-latest
     steps:
